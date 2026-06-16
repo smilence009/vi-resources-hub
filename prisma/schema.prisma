@@ -1,0 +1,248 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ===== 用户管理 =====
+model User {
+  id            String     @id @default(cuid())
+  email         String     @unique
+  name          String?
+  password      String?    // 邮箱验证时为空
+  role          UserRole   @default(EMPLOYEE)
+  status        UserStatus @default(ACTIVE)
+
+  // 员工信息
+  employeeId    String?    @unique
+  department    String?
+
+  // 供应商信息
+  supplierName  String?
+  inviteCode    String?    @unique
+
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  // 关系
+  downloads     DownloadLog[]
+  favorites     UserFavorite[]
+  sessions      Session[]
+  accounts      Account[]
+}
+
+enum UserRole {
+  EMPLOYEE      // 内部员工
+  SUPPLIER      // 供应商
+  ADMIN         // 管理员
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+// ===== 认证会话 =====
+model Session {
+  id           String     @id @default(cuid())
+  sessionToken String     @unique
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expires      DateTime
+  createdAt    DateTime   @default(now())
+}
+
+model Account {
+  id                 String     @id @default(cuid())
+  userId             String
+  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type               String
+  provider           String
+  providerAccountId  String
+  createdAt          DateTime   @default(now())
+
+  @@unique([provider, providerAccountId])
+}
+
+// ===== 资源分类 =====
+model Category {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  icon        String?   // emoji或图标
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  // 关系
+  resources   Resource[]
+}
+
+// ===== 资源标签 =====
+model Tag {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+
+  // 关系
+  resources ResourceTag[]
+}
+
+// ===== 资源 =====
+model Resource {
+  id              String    @id @default(cuid())
+  name            String    // 资源名称
+  slug            String    @unique
+  description     String?   // 资源描述
+
+  // 分类与标签
+  categoryId      String
+  category        Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  tags            ResourceTag[]
+
+  // 文件信息
+  fileUrl         String    // 存储路径/URL
+  fileName        String    // 原始文件名
+  fileSize        Int       // 字节
+  fileType        String    // MIME type
+  fileFormat      String?   // pdf, png, zip等
+
+  // 版本管理
+  version         String    @default("1.0")
+  versionHistory  VersionHistory[]
+
+  // 状态
+  visibility      Visibility @default(PUBLIC)
+  createdBy       String?   // 上传者用户ID
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // 关系
+  downloads       DownloadLog[]
+  favorites       UserFavorite[]
+}
+
+model ResourceTag {
+  id         String   @id @default(cuid())
+  resourceId String
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  tagId      String
+  tag        Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([resourceId, tagId])
+}
+
+enum Visibility {
+  PUBLIC      // 所有人可见
+  INTERNAL    // 仅员工可见
+  RESTRICTED  // 需要申请
+}
+
+// ===== 版本历史 =====
+model VersionHistory {
+  id         String   @id @default(cuid())
+  resourceId String
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  version    String
+  fileUrl    String
+  fileName   String
+  changes    String?  // 版本更新说明
+  createdAt  DateTime @default(now())
+}
+
+// ===== 下载记录 =====
+model DownloadLog {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resourceId String
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  downloadedAt DateTime @default(now())
+  ipAddress  String?
+}
+
+// ===== 用户收藏 =====
+model UserFavorite {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resourceId String
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, resourceId])
+}
+
+// ===== 问卷调查 =====
+model Survey {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  questions   SurveyQuestion[]
+  submissions SurveySubmission[]
+}
+
+model SurveyQuestion {
+  id       String   @id @default(cuid())
+  surveyId String
+  survey   Survey   @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  order    Int
+  text     String
+  type     String   @default("single") // single, multiple, scale
+
+  options  SurveyOption[]
+  responses SurveyResponse[]
+}
+
+model SurveyOption {
+  id         String   @id @default(cuid())
+  questionId String
+  question   SurveyQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  order  Int
+  text   String
+  value  String   // 用于计分
+
+  responses SurveyResponse[]
+}
+
+model SurveySubmission {
+  id        String   @id @default(cuid())
+  surveyId  String
+  survey    Survey   @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  name      String?   // 可选：填写者名字
+  email     String?   // 可选：填写者邮箱
+  submittedAt DateTime @default(now())
+
+  responses SurveyResponse[]
+}
+
+model SurveyResponse {
+  id           String   @id @default(cuid())
+  submissionId String
+  submission   SurveySubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  questionId   String
+  question     SurveyQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  optionId     String?
+  option       SurveyOption? @relation(fields: [optionId], references: [id], onDelete: SetNull)
+
+  @@unique([submissionId, questionId])
+}
+
